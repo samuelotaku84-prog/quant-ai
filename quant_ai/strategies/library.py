@@ -156,6 +156,30 @@ class VolatilitySqueeze(Strategy):
                            "rompimento para baixo após compressão")
 
 
+class EmaExtensionMomentum(Strategy):
+    """Origem: Alpha Discovery, lote 0b137cbe1111 (1h, 30 ativos mais líquidos): ema_dist no quintil superior
+    (limiar de treino 1.983 ATR) → retorno em 24 barras maior que no restante (holdout p=0.027).
+    Parâmetros PRÉ-REGISTRADOS (grade de 1 combinação): nenhum ajuste após ver resultados."""
+    spec = StrategySpec(
+        name="ema_extension_momentum", family="Momentum (proposta pelo Alpha Discovery)", version="0.1",
+        hypothesis="Preço esticado mais de 2 ATR acima da EMA100 indica momentum que persiste por ~24 barras.",
+        rules=["LONG: (close − EMA100)/ATR cruza acima de 2.0",
+               "SHORT: não aplicável (o lado inferior não foi confirmado fora da amostra)",
+               "STOP: 3×ATR (proteção); ALVO: 4×risco (raramente atingido)", "SAÍDA PRINCIPAL: tempo, 24 barras"],
+        default_params={"thr": 2.0, "stop_atr": 3.0, "rr": 4.0, "max_bars": 24},
+        param_grid={})
+
+    def generate(self, df):
+        p = self.params
+        a = atr(df)
+        dist = (df["close"] - ema(df["close"], 100)) / a
+        long_ = (dist > p["thr"]) & (dist.shift(1) <= p["thr"])
+        short = pd.Series(False, index=df.index)
+        ls, ss = atr_stop(df, p["stop_atr"])
+        return self._frame(df, long_, short, ls, ss, p["rr"], "extensão acima da EMA100 (momentum)", "")
+
+
 REGISTRY: dict[str, type[Strategy]] = {cls.spec.name: cls for cls in
                                        (TrendPullback, DonchianBreakout, LiquiditySweepReversal,
-                                        BollingerMeanReversion, StructureBreak, VolatilitySqueeze)}
+                                        BollingerMeanReversion, StructureBreak, VolatilitySqueeze,
+                                        EmaExtensionMomentum)}

@@ -1,0 +1,11 @@
+{
+  "min_oos_trades": 30,
+  "min_oos_expectancy_r": 0.05,
+  "min_oos_profit_factor": 1.1,
+  "require_ci_lower_above_zero": false,
+  "min_positive_fold_frac": 0.6,
+  "max_mc_prob_loss": 0.2,
+  "min_deflated_sharpe": 0.9,
+  "max_bh_adjusted_p": 0.1,
+  "max_liquidations": 0
+}

@@ -1,0 +1,140 @@
+"""Testes de scanner, store, alpha discovery (mecânica anti-leakage), signal format, RSS e regime."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from quant_ai.alpha.discovery import _nonoverlap, build_features, conditional_hypotheses, forward_target
+from quant_ai.data.rest import klines_to_frame
+from quant_ai.data.store import DataStore, find_gaps, resample_ohlcv
+from quant_ai.data.vision import parse_klines_csv
+from quant_ai.intel.copytrading import trader_stats
+from quant_ai.intel.market import parse_rss
+from quant_ai.regime.detector import classify
+from quant_ai.scanner.scanner import analyze_timeframe, attention_score
+from quant_ai.signals.engine import SignalOut, format_signal
+from quant_ai.strategies.base import htf_trend
+from tests.conftest import make_ohlcv
+
+
+def test_store_roundtrip_dedup_and_resample(tmp_path, ohlcv):
+    st = DataStore(tmp_path)
+    st.write("klines", "TEST", "1h", ohlcv.iloc[:100])
+    st.write("klines", "TEST", "1h", ohlcv.iloc[50:200])  # sobreposição
+    back = st.read("klines", "TEST", "1h")
+    assert len(back) == 200 and back.index.is_unique
+    h4 = resample_ohlcv(back, "4h", 60)
+    assert h4["high"].iloc[0] == back["high"].iloc[:4].max()
+    assert h4["volume"].iloc[0] == pytest.approx(back["volume"].iloc[:4].sum())
+    # barra 4h incompleta no final é descartada
+    part = resample_ohlcv(back.iloc[:6], "4h", 60)
+    assert len(part) == 1
+
+
+def test_find_gaps(ohlcv):
+    df = ohlcv.drop(ohlcv.index[10:13])
+    g = find_gaps(df, "1h")
+    assert len(g) == 1 and g["missing_bars"].iloc[0] == 3
+
+
+def test_parse_kline_formats():
+    raw = (b"open_time,open,high,low,close,volume,close_time,quote_volume,count,taker_buy_volume,taker_buy_quote_volume,ignore\n"
+           b"1797206400000,1,2,0.5,1.5,10,1797209999999,15,3,4,6,0\n")
+    df = parse_klines_csv(raw)
+    assert df["close"].iloc[0] == 1.5 and str(df.index[0].tz) == "UTC"
+    df2 = parse_klines_csv(raw.split(b"\n", 1)[1])  # sem cabeçalho
+    assert df2.equals(df)
+    rest = klines_to_frame([[1797206400000, "1", "2", "0.5", "1.5", "10", 1797209999999, "15", 3, "4", "6", "0"]])
+    assert rest["taker_buy_base"].iloc[0] == 4.0
+
+
+def test_htf_alignment_no_lookahead(ohlcv):
+    """O valor 4h usado na barra 1h t deve vir de uma barra 4h já FECHADA."""
+    ht = htf_trend(ohlcv, "1h", "4h")
+    # perturba o futuro: mudar barras depois de t não pode alterar ht até t
+    t = 1500
+    mod = ohlcv.copy()
+    mod.iloc[t + 1:, :4] *= 3
+    ht2 = htf_trend(mod, "1h", "4h")
+    pd.testing.assert_series_equal(ht.iloc[:t + 1], ht2.iloc[:t + 1])
+
+
+def test_scanner_snapshot(ohlcv):
+    snap = analyze_timeframe(ohlcv, "1h")
+    assert snap["close"] == pytest.approx(ohlcv["close"].iloc[-1])
+    assert snap["regime"] in ("TREND_UP", "TREND_DOWN", "RANGE")
+    score, why = attention_score({"1h": snap}, {"oi_change_z": 3.0})
+    assert 0 <= score <= 100 and any("open interest" in w for w in why)
+
+
+def test_regime_labels_trend():
+    up = make_ohlcv(n=1500, drift=0.003, vol=0.005)
+    r = classify(up)
+    assert (r["direction"].iloc[-300:] == "TREND_UP").mean() > 0.6
+
+
+def test_forward_target_is_future_only(ohlcv):
+    y = forward_target(ohlcv, 4, 0.0)
+    assert y.iloc[-4:].isna().all()  # sem futuro → NaN, nunca preenchido
+    f = build_features(ohlcv)
+    assert "y" not in f.columns
+
+
+def test_alpha_finds_planted_effect_and_rejects_noise():
+    """Planta efeito real (vol_z alto → alta futura) e verifica que só ele é confirmado."""
+    rng = np.random.default_rng(3)
+    parts = []
+    for k in range(4):
+        df = make_ohlcv(n=6000, seed=10 + k)
+        f = build_features(df)
+        f["y"] = rng.normal(0, 1, len(f))
+        f.loc[f["vol_z"] > f["vol_z"].quantile(0.8), "y"] += 0.6
+        f["symbol"] = f"S{k}"
+        parts.append(f)
+    res = conditional_hypotheses(pd.concat(parts), 4, 1.0)
+    conf = {(r["feature"], r["side"]) for r in res if r["oos_confirmed"]}
+    assert ("vol_z", "high") in conf
+    assert len(conf) <= 3  # ruído raramente sobrevive a BH + holdout
+
+
+def test_nonoverlap_sampling():
+    idx = pd.date_range("2024", periods=20, freq="1h", tz="UTC")
+    df = pd.DataFrame({"y": range(20), "symbol": "A"}, index=idx)
+    assert len(_nonoverlap(df, 4)) == 5
+
+
+def test_signal_format_contains_required_fields():
+    s = SignalOut("ETHUSDT", "15m", "LONG", "2026-12-15T10:00:00+00:00", 100.0, 98.0, 104.0, 2.0, 87.0,
+                  ["structure_bos"], ["tendência 1h a favor"], "explicação", ["risco"],
+                  {"oos_trades": 120, "oos_expectancy_r": 0.12, "oos_win_rate": 0.4, "oos_profit_factor": 1.3})
+    txt = format_signal(s)
+    for k in ("ATIVO: ETHUSDT", "DIREÇÃO: LONG", "STOP LOSS", "TAKE PROFIT", "RISCO/RETORNO", "SCORE: 87/100",
+              "ESTRATÉGIAS ENVOLVIDAS", "CONFIRMAÇÕES", "JUSTIFICATIVA", "RISCOS", "HISTÓRICO", "não probabilidade"):
+        assert k in txt
+
+
+def test_rss_parser():
+    xml = """<rss><channel><item><title>BTC ETF</title><link>http://x</link>
+             <pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>"""
+    it = parse_rss(xml, "Fonte", "alta")[0]
+    assert it["title"] == "BTC ETF" and it["published_at"].startswith("2026-12-15T10:00") and it["reliability"] == "alta"
+
+
+def test_trader_stats():
+    s = pd.Series([0.0, 0.1, -0.05, 0.2], index=pd.date_range("2026", periods=4))
+    st = trader_stats(s)
+    assert st["roi_total"] == 0.2 and st["max_drawdown"] == pytest.approx((1.1 - 0.95) / 1.1)
+
+
+def test_telegram_unconfigured_does_not_send(monkeypatch):
+    from quant_ai.notifications import telegram
+    monkeypatch.setattr(telegram, "is_configured", lambda: False)
+    assert telegram.send_message("x") is False
+
+
+def test_no_order_execution_code_exists():
+    """Garantia de segurança: nenhum endpoint de ordem/saque da Binance aparece no código."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parent.parent / "quant_ai"
+    src = "\n".join(p.read_text() for p in root.rglob("*.py"))
+    for forbidden in ("/fapi/v1/order", "/fapi/v1/batchOrders", "/sapi/v1/capital/withdraw", "X-MBX-APIKEY", "signature="):
+        assert forbidden not in src

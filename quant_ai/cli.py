@@ -112,6 +112,47 @@ def cmd_alpha(a):
     print(json.dumps(out["summary"], indent=2, ensure_ascii=False, default=str))
 
 
+def cmd_news(a):
+    from quant_ai.intel.market import fetch_news
+    items = fetch_news()
+    print(f"{len(items)} notícias coletadas")
+    for it in items[:15]:
+        print(f"{it['published_at']}  [{it['source']} · {it['reliability']}]  {it['title']}")
+
+
+def cmd_live(a):
+    """Loop em tempo real (requer acesso à API da Binance): atualiza dados, gera sinais, simula."""
+    from quant_ai.paper.broker import live_loop
+    asyncio.run(live_loop(a.symbols or eligible_symbols(a.top), a.timeframes, a.interval))
+
+
+def cmd_report(a):
+    """Relatório diário: estratégias, sinais das últimas 24h e paper trading. Envia ao Telegram com --send."""
+    from datetime import datetime, timedelta, timezone
+    from quant_ai.db import models as M
+    from quant_ai.db.session import session_scope
+    from quant_ai.paper.broker import paper_summary
+    from quant_ai.signals.engine import load_approved
+    since = datetime.now(timezone.utc) - timedelta(days=1)
+    with session_scope() as s:
+        sigs = s.query(M.Signal).filter(M.Signal.created_at >= since).all()
+        lines = [f"Sinais 24h: {sum(x.direction == 'LONG' for x in sigs)} LONG, "
+                 f"{sum(x.direction == 'SHORT' for x in sigs)} SHORT, {sum(x.direction == 'AGUARDAR' for x in sigs)} AGUARDAR"]
+    appr = load_approved()
+    lines.append("Estratégias aprovadas: " + (", ".join(f"{a}@{b}" for a, b in appr) or "nenhuma (sistema em AGUARDAR)"))
+    for (n, tf), ev in appr.items():
+        o = ev["out_of_sample"]
+        lines.append(f"  {n}@{tf}: {o.get('trades')} trades OOS, {o.get('expectancy_r', 0):+.3f}R/trade")
+    p = paper_summary()
+    lines.append(f"Paper: saldo {p['balance']:.2f} ({p['return']:+.2%}), {len(p['open'])} abertas, "
+                 f"{p['stats']['trades']} encerradas")
+    text = "\n".join(lines)
+    print(text)
+    if a.send:
+        from quant_ai.notifications.telegram import send_daily_report
+        print("enviado" if send_daily_report(text) else "não enviado (Telegram não configurado ou indisponível)")
+
+
 def cmd_serve(a):
     import uvicorn
     uvicorn.run("quant_ai.api.app:app", host=a.host, port=a.port, reload=False)
@@ -158,6 +199,14 @@ def main(argv=None):
     sp.add_argument("--top", type=int, default=30)
     sp.add_argument("--timeframe", default="1h")
     sp.set_defaults(fn=cmd_alpha)
+    sub.add_parser("news").set_defaults(fn=cmd_news)
+    sp = sub.add_parser("live")
+    common(sp, ("15m", "1h", "4h"))
+    sp.add_argument("--interval", type=int, default=60)
+    sp.set_defaults(fn=cmd_live)
+    sp = sub.add_parser("report")
+    sp.add_argument("--send", action="store_true")
+    sp.set_defaults(fn=cmd_report)
     sp = sub.add_parser("serve")
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("--port", type=int, default=8000)

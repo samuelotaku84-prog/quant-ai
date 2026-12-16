@@ -40,7 +40,7 @@ class ScannerSnapshot(Base):
     run_id: Mapped[str] = mapped_column(String(40), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     symbol: Mapped[str] = mapped_column(String(40), index=True)
-    timeframe: Mapped[str] = mapped_column(String(5))
+    timeframe: Mapped[str] = mapped_column(String(60))  # lista de timeframes analisados
     bar_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     data: Mapped[dict] = mapped_column(JSONType)
     score: Mapped[float] = mapped_column(Float, default=0.0)

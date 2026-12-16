@@ -1,0 +1,8 @@
+{
+  "_doc": "Feeds RSS públicos. 'reliability' é a avaliação do usuário sobre a fonte. Edite livremente.",
+  "feeds": [
+    {"name": "CoinDesk", "url": "https://www.coindesk.com/arc/outboundfeeds/rss/", "reliability": "média"},
+    {"name": "The Block", "url": "https://www.theblock.co/rss.xml", "reliability": "média"},
+    {"name": "Federal Reserve (press releases)", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "reliability": "alta"}
+  ]
+}
