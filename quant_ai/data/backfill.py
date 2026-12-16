@@ -7,8 +7,8 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from quant_ai.data.rest import BinanceRestClient, BinanceRestError
-from quant_ai.data.store import DataStore
+from quant_ai.data.rest import BinanceRestClient, BinanceRestError, GeoRestrictedError
+from quant_ai.data.store import TF_MINUTES, DataStore
 from quant_ai.data.vision import BinanceVisionClient
 
 log = logging.getLogger(__name__)
@@ -65,7 +65,21 @@ async def top_up_recent(symbols: list[str], timeframes: list[str], store: DataSt
                 for tf in timeframes:
                     last = store.last_timestamp("klines", sym, tf)
                     start_ms = int(last.timestamp() * 1000) if last is not None else None
-                    df = await c.klines(sym, tf, limit=1000, start_ms=start_ms)
+                    # pede só o necessário: barras faltantes + folga (peso 1 na Binance quando < 100)
+                    if last is not None:
+                        missing = int((pd.Timestamp.now(tz="UTC") - last) / pd.Timedelta(minutes=TF_MINUTES[tf])) + 2
+                        limit = max(2, min(1000, missing))
+                    else:
+                        limit = 1000
+                    try:
+                        df = await c.klines(sym, tf, limit=limit, start_ms=start_ms)
+                    except GeoRestrictedError:
+                        raise
+                    except BinanceRestError as e:  # um ativo com problema não para os demais
+                        log.warning("REST %s %s: %s", sym, tf, e)
+                        continue
+                    if df.empty:
+                        continue
                     # descarta a barra ainda em formação
                     df = df[df["close_time"] < pd.Timestamp.now(tz="UTC")]
                     store.write("klines", sym, tf, df)

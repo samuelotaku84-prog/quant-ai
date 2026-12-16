@@ -138,3 +138,44 @@ def test_no_order_execution_code_exists():
     src = "\n".join(p.read_text() for p in root.rglob("*.py"))
     for forbidden in ("/fapi/v1/order", "/fapi/v1/batchOrders", "/sapi/v1/capital/withdraw", "X-MBX-APIKEY", "signature="):
         assert forbidden not in src
+
+
+def test_sqlite_signals_tiers_and_dedup(tmp_path, monkeypatch):
+    """Fluxo completo em SQLite: estratégia EM TESTE gera sinal, sinal repetido não é reenviado,
+    kill switch desliga estratégia com resultado ao vivo ruim."""
+    import json
+    from datetime import datetime, timezone
+
+    from quant_ai.db import session as S
+    from quant_ai.db.models import BacktestRecord, LabRun, PaperPosition, Signal, Strategy
+    from quant_ai.signals import engine as E
+    url = f"sqlite:///{tmp_path}/t.db"
+    S.get_engine.cache_clear()
+    monkeypatch.setattr(S, "get_engine", lambda u=None, _f=S.get_engine: _f(url))
+    S.init_db()
+    now = datetime.now(timezone.utc)
+    with S.session_scope() as s:
+        s.add(LabRun(id="r1", config={}))
+        st = Strategy(name="donchian_breakout", version="1.0", family="x", hypothesis="h", rules=[],
+                      default_params={}, param_grid={})
+        s.add(st); s.flush()
+        s.add(BacktestRecord(lab_run_id="r1", strategy_id=st.id, symbol="*", timeframe="4h", data_start=now,
+                             data_end=now, data_hash="p", in_sample={}, walk_forward={}, monte_carlo={}, regimes={},
+                             out_of_sample={"trades": 600, "expectancy_r": 0.18, "expectancy_r_ci": [0.06, 0.3]},
+                             bh_adjusted_p=0.03, approved=False, rejection_reasons=["dsr"], assumptions={}))
+    monkeypatch.setattr(E, "signal_policy", lambda: {**json.loads(
+        (__import__("quant_ai.config", fromlist=["ROOT"]).ROOT / "configuration" / "signal_policy.json").read_text()),
+        "observation_enabled": True})
+    strat = E.load_strategies()
+    assert strat[("donchian_breakout", "4h")]["tier"] == "EM TESTE"
+    sig = E.SignalOut("ETHUSDT", "4h", "LONG", now.isoformat(), 100, 95, 110, 2.0, 50, ["donchian_breakout"],
+                      [], "r", [], {"strategy": "donchian_breakout"}, 48, "EM TESTE")
+    assert len(E._persist([sig])) == 1
+    assert len(E._persist([sig])) == 0  # duplicado → não reenviado
+    assert "EM TESTE" in E.format_signal(sig) and "TAMANHO" in E.format_signal(sig)
+    with S.session_scope() as s:
+        sid = s.query(Signal.id).first()[0]
+        for _ in range(16):
+            s.add(PaperPosition(signal_id=sid, symbol="ETHUSDT", timeframe="4h", direction=1, qty=1, entry=100,
+                                stop=95, target=110, opened_at=now, status="closed", net_r=-1.0))
+    assert ("donchian_breakout", "4h") not in E.load_strategies()  # kill switch

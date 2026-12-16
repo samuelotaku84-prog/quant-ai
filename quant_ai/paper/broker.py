@@ -146,16 +146,43 @@ def _pos(p) -> dict:
             {c.name: getattr(p, c.name) for c in p.__table__.columns}.items()}
 
 
-async def live_loop(symbols: list[str], timeframes: list[str], interval_s: int = 60):
-    """Loop de tempo real: atualiza candles via REST, gera sinais e avança o paper trading."""
+async def live_loop(symbols: list[str], timeframes: list[str] | None = None, interval_s: int = 60,
+                    base_tf: str = "1h", lab_every_days: int = 7):
+    """Tempo real: a cada ``interval_s`` segundos atualiza os candles fechados pela API da Binance,
+    gera sinais (Telegram só para sinais NOVOS) e avança o paper trading. Reavalia as estratégias
+    (Strategy Lab) a cada ``lab_every_days`` dias. Timeframes maiores são reamostrados do ``base_tf``."""
+    from datetime import timedelta
+
     from quant_ai.data.backfill import top_up_recent
-    from quant_ai.signals.engine import generate_signals
+    from quant_ai.data.rest import BinanceRestClient, GeoRestrictedError
+    from quant_ai.notifications.telegram import send_message
+    from quant_ai.signals.engine import generate_signals, load_strategies
     store = DataStore()
+    try:
+        async with BinanceRestClient() as c:
+            await c.ping()
+    except GeoRestrictedError as e:
+        raise SystemExit(f"A Binance recusou esta conexão ({e}). O modo ao vivo precisa de uma rede onde a Binance é permitida.")
+    tfs = timeframes or sorted({tf for (_, tf) in load_strategies()}) or ["4h"]
+    send_message(f"🟢 QUANT AI ligado: monitorando {len(symbols)} ativos em {', '.join(tfs)}. "
+                 f"Sinais chegam aqui assim que um candle fecha com setup válido.")
+    log.info("ao vivo: %d ativos, timeframes de sinal %s", len(symbols), tfs)
+    last_lab = datetime.now(timezone.utc)
     while True:
         try:
-            await top_up_recent(symbols, timeframes, store)
-            generate_signals(symbols, timeframes, persist=True, notify=True, store=store)
-            log.info("paper: %s", paper_step(store))
+            await top_up_recent(symbols, [base_tf], store)
+            generate_signals(symbols, tfs, persist=True, notify=True, store=store)
+            step = paper_step(store)
+            if step["opened"] or step["closed"]:
+                log.info("paper: %s", step)
+                if step["closed"]:
+                    send_message("📒 Paper trading: " + "; ".join(step["closed"]) + f" | saldo virtual {step['balance']:.2f}")
+            if datetime.now(timezone.utc) - last_lab > timedelta(days=lab_every_days):
+                from quant_ai.lab.runner import run_lab
+                send_message("🔬 Reavaliação semanal das estratégias em andamento (Strategy Lab)…")
+                run_lab(symbols, ["1h", "4h"])
+                last_lab = datetime.now(timezone.utc)
+                tfs = timeframes or sorted({tf for (_, tf) in load_strategies()}) or ["4h"]
         except Exception:
             log.exception("erro no loop ao vivo")
         await asyncio.sleep(interval_s)

@@ -14,7 +14,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", env_prefix="QUANT_", extra="ignore")
 
     # --- Banco ---
-    database_url: str = "postgresql+psycopg2://quant:quant_dev@localhost:5432/quant_ai"
+    # Padrão: SQLite local (zero instalação). Para PostgreSQL, defina QUANT_DATABASE_URL no .env.
+    database_url: str = f"sqlite:///{(ROOT / 'var' / 'quant_ai.db').as_posix()}"
 
     # --- Data lake ---
     lake_dir: Path = ROOT / "var" / "lake"

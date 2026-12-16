@@ -10,6 +10,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 JSONType = JSON().with_variant(JSONB(), "postgresql")
+# SQLite só autoincrementa chaves INTEGER; no PostgreSQL usamos BIGINT.
+BigId = BigInteger().with_variant(Integer(), "sqlite")
 
 
 def utcnow():
@@ -36,7 +38,7 @@ class Asset(Base):
 
 class ScannerSnapshot(Base):
     __tablename__ = "scanner_snapshots"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     run_id: Mapped[str] = mapped_column(String(40), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     symbol: Mapped[str] = mapped_column(String(40), index=True)
@@ -76,7 +78,7 @@ class LabRun(Base):
 
 class BacktestRecord(Base):
     __tablename__ = "backtests"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     lab_run_id: Mapped[str] = mapped_column(ForeignKey("lab_runs.id"), index=True)
     strategy_id: Mapped[int] = mapped_column(ForeignKey("strategies.id"), index=True)
     symbol: Mapped[str] = mapped_column(String(40), index=True)
@@ -101,7 +103,7 @@ class BacktestRecord(Base):
 
 class BacktestTrade(Base):
     __tablename__ = "backtest_trades"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     backtest_id: Mapped[int] = mapped_column(ForeignKey("backtests.id", ondelete="CASCADE"), index=True)
     direction: Mapped[int] = mapped_column(Integer)
     entry_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -117,7 +119,7 @@ class BacktestTrade(Base):
 
 class Signal(Base):
     __tablename__ = "signals"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     bar_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     symbol: Mapped[str] = mapped_column(String(40), index=True)
@@ -135,12 +137,13 @@ class Signal(Base):
     history: Mapped[dict] = mapped_column(JSONType)
     status: Mapped[str] = mapped_column(String(20), default="active")
     notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    tier: Mapped[str] = mapped_column(String(20), default="APROVADA")
     __table_args__ = (UniqueConstraint("symbol", "timeframe", "bar_time", "direction"),)
 
 
 class PaperPosition(Base):
     __tablename__ = "paper_positions"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     signal_id: Mapped[int | None] = mapped_column(ForeignKey("signals.id"))
     symbol: Mapped[str] = mapped_column(String(40), index=True)
     timeframe: Mapped[str] = mapped_column(String(5))
@@ -172,7 +175,7 @@ class PaperAccount(Base):
 class Experiment(Base):
     """Alpha Discovery: hipóteses testadas (inclusive as que falharam — evita viés de seleção)."""
     __tablename__ = "experiments"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     batch_id: Mapped[str] = mapped_column(String(40), index=True)
     kind: Mapped[str] = mapped_column(String(40))
@@ -187,7 +190,7 @@ class Experiment(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_log"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     actor: Mapped[str] = mapped_column(String(40))
     action: Mapped[str] = mapped_column(String(80))

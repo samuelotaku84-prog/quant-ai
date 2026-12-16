@@ -1,0 +1,12 @@
+{
+  "_doc": "Política de sinais. observation_enabled=true libera sinais de estratégias EM TESTE (não aprovadas em todos os critérios, mas com evidência fora da amostra mínima). Esses sinais são marcados como NÃO validados. Kill switch: se o resultado ao vivo (paper) de uma estratégia ficar ruim, ela é desligada sozinha.",
+  "observation_enabled": true,
+  "min_oos_trades": 100,
+  "min_oos_expectancy_r": 0.10,
+  "require_ci_lower_above_zero": true,
+  "max_bh_adjusted_p": 0.10,
+  "min_score_approved": 60,
+  "min_score_observation": 35,
+  "kill_switch_min_trades": 15,
+  "kill_switch_max_expectancy_r": -0.15
+}

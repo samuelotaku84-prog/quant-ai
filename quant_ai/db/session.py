@@ -15,8 +15,24 @@ def get_engine(url: str | None = None):
     return create_engine(url or get_settings().database_url, pool_pre_ping=True, future=True)
 
 
+MIGRATIONS = [
+    # (tabela, coluna, DDL) — colunas adicionadas após a v0.1; aplicadas se ainda não existirem
+    ("signals", "tier", "ALTER TABLE signals ADD COLUMN tier VARCHAR(20) DEFAULT 'APROVADA'"),
+    ("scanner_snapshots", None, None),
+]
+
+
 def init_db(url: str | None = None) -> None:
-    Base.metadata.create_all(get_engine(url))
+    from sqlalchemy import inspect, text
+    eng = get_engine(url)
+    Base.metadata.create_all(eng)
+    insp = inspect(eng)
+    with eng.begin() as c:
+        for table, col, ddl in MIGRATIONS:
+            if col and col not in {x["name"] for x in insp.get_columns(table)}:
+                c.execute(text(ddl))
+        if eng.dialect.name == "postgresql":
+            c.execute(text("ALTER TABLE scanner_snapshots ALTER COLUMN timeframe TYPE varchar(60)"))
 
 
 @contextmanager

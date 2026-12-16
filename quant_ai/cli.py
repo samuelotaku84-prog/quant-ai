@@ -123,7 +123,7 @@ def cmd_news(a):
 def cmd_live(a):
     """Loop em tempo real (requer acesso à API da Binance): atualiza dados, gera sinais, simula."""
     from quant_ai.paper.broker import live_loop
-    asyncio.run(live_loop(a.symbols or eligible_symbols(a.top), a.timeframes, a.interval))
+    asyncio.run(live_loop(a.symbols or eligible_symbols(a.top), a.timeframes or None, a.interval))
 
 
 def cmd_report(a):
@@ -151,6 +151,97 @@ def cmd_report(a):
     if a.send:
         from quant_ai.notifications.telegram import send_daily_report
         print("enviado" if send_daily_report(text) else "não enviado (Telegram não configurado ou indisponível)")
+
+
+def _set_env(updates: dict) -> None:
+    """Atualiza/insere variáveis no .env preservando as demais linhas."""
+    p = ROOT / ".env"
+    lines = p.read_text().splitlines() if p.exists() else []
+    keys = set(updates)
+    out = [ln for ln in lines if ln.split("=", 1)[0].strip() not in keys]
+    out += [f"{k}={v}" for k, v in updates.items()]
+    p.write_text("\n".join(out) + "\n")
+
+
+def cmd_telegram(a):
+    """Assistente: configura o bot do Telegram e descobre o chat_id sozinho."""
+    import time
+
+    import httpx
+    print("1) No Telegram, abra @BotFather, envie /newbot e siga as instruções.")
+    print("2) Ele vai te dar um TOKEN parecido com 123456789:ABCdef... — cole abaixo.\n")
+    token = (a.token or input("Token do bot: ")).strip()
+    base = f"https://api.telegram.org/bot{token}"
+    try:
+        me = httpx.get(f"{base}/getMe", timeout=15).json()
+    except httpx.HTTPError as e:
+        raise SystemExit(f"Não consegui falar com o Telegram ({type(e).__name__}). Verifique a internet.")
+    if not me.get("ok"):
+        raise SystemExit("Token inválido. Confira e tente de novo.")
+    bot = me["result"]["username"]
+    print(f"\n3) Agora abra https://t.me/{bot} no Telegram e envie qualquer mensagem (ex.: oi).")
+    print("   Aguardando sua mensagem (até 3 minutos)...")
+    chat_id = None
+    for _ in range(36):
+        upd = httpx.get(f"{base}/getUpdates", timeout=15).json().get("result", [])
+        for u in reversed(upd):
+            msg = u.get("message") or u.get("channel_post") or {}
+            if msg.get("chat", {}).get("id"):
+                chat_id = msg["chat"]["id"]
+                break
+        if chat_id:
+            break
+        time.sleep(5)
+    if not chat_id:
+        raise SystemExit("Não recebi mensagem. Rode 'quant-ai telegram' de novo e mande um 'oi' para o bot.")
+    _set_env({"QUANT_TELEGRAM_BOT_TOKEN": token, "QUANT_TELEGRAM_CHAT_ID": str(chat_id)})
+    httpx.post(f"{base}/sendMessage", json={"chat_id": chat_id, "text": "✅ QUANT AI conectado! Os sinais vão chegar aqui."},
+               timeout=15)
+    print("\nPronto! Você deve ter recebido uma mensagem de confirmação no Telegram.")
+
+
+def cmd_start(a):
+    """Tudo em um: prepara dados, avalia estratégias (1ª vez), inicia tempo real + dashboard."""
+    import time
+    import webbrowser
+
+    import uvicorn
+
+    from quant_ai.data.backfill import backfill
+    from quant_ai.db.session import init_db
+    from quant_ai.notifications.telegram import is_configured
+    from quant_ai.paper.broker import live_loop
+    from quant_ai.signals.engine import load_strategies
+    init_db()
+    uni = ROOT / "var" / "universe.json"
+    if not uni.exists() or time.time() - uni.stat().st_mtime > 86400:
+        print("» Atualizando a lista de criptomoedas elegíveis...")
+        cmd_universe(argparse.Namespace(min_volume=None))
+    syms = eligible_symbols(a.top)
+    print(f"» Atualizando dados históricos de {len(syms)} ativos (a 1ª vez leva alguns minutos)...")
+    asyncio.run(backfill(syms, ["1h"], 730, with_metrics=False, with_funding=True))
+    from quant_ai.db import models as M
+    from quant_ai.db.session import session_scope
+    with session_scope() as s:
+        has_lab = s.query(M.BacktestRecord).filter(M.BacktestRecord.symbol == "*").first() is not None
+    if not has_lab:
+        print("» Primeira avaliação das estratégias (Strategy Lab, ~5–15 min). Só acontece na 1ª vez...")
+        from quant_ai.lab.runner import run_lab
+        run_lab(syms, ["4h"])
+    strat = load_strategies()
+    print("» Estratégias habilitadas para sinais:",
+          ", ".join(f"{n}@{tf} [{v['tier']}]" for (n, tf), v in strat.items()) or "nenhuma (AGUARDAR)")
+    if not is_configured():
+        print("» Telegram NÃO configurado: rode 'quant-ai telegram' para receber os sinais no celular.")
+    url = f"http://127.0.0.1:{a.port}"
+    print(f"» Dashboard: {url}   |   Para parar: Ctrl+C")
+
+    async def main():
+        server = uvicorn.Server(uvicorn.Config("quant_ai.api.app:app", host="127.0.0.1", port=a.port, log_level="warning"))
+        if not a.no_browser:
+            asyncio.get_running_loop().call_later(3, lambda: webbrowser.open(url))
+        await asyncio.gather(server.serve(), live_loop(syms, None, a.interval))
+    asyncio.run(main())
 
 
 def cmd_serve(a):
@@ -201,12 +292,21 @@ def main(argv=None):
     sp.set_defaults(fn=cmd_alpha)
     sub.add_parser("news").set_defaults(fn=cmd_news)
     sp = sub.add_parser("live")
-    common(sp, ("15m", "1h", "4h"))
+    common(sp, ())  # sem --timeframes: usa os timeframes das estratégias habilitadas
     sp.add_argument("--interval", type=int, default=60)
     sp.set_defaults(fn=cmd_live)
     sp = sub.add_parser("report")
     sp.add_argument("--send", action="store_true")
     sp.set_defaults(fn=cmd_report)
+    sp = sub.add_parser("telegram", help="configura o bot do Telegram")
+    sp.add_argument("--token")
+    sp.set_defaults(fn=cmd_telegram)
+    sp = sub.add_parser("start", help="tudo em um: dados + tempo real + dashboard")
+    sp.add_argument("--top", type=int, default=30)
+    sp.add_argument("--port", type=int, default=8000)
+    sp.add_argument("--interval", type=int, default=60)
+    sp.add_argument("--no-browser", action="store_true")
+    sp.set_defaults(fn=cmd_start)
     sp = sub.add_parser("serve")
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("--port", type=int, default=8000)

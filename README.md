@@ -4,7 +4,23 @@ Laboratório quantitativo de pesquisa para **Binance Futures USDT-M**: monitoram
 
 > **Não é um robô de trading e não promete rentabilidade.** Não existe código de execução real de ordens. Resultados históricos não garantem resultados futuros. O score dos sinais mede a qualidade da evidência, **não** a probabilidade de lucro.
 
-## Instalação
+## Instalação rápida (seu computador, sinais em tempo real)
+
+**Windows:** abra o PowerShell e cole:
+```powershell
+irm https://raw.githubusercontent.com/samuelotaku84-prog/quant-ai/main/scripts/install_windows.ps1 | iex
+```
+
+**Linux / macOS:** abra o terminal e cole:
+```bash
+curl -fsSL https://raw.githubusercontent.com/samuelotaku84-prog/quant-ai/main/scripts/install_linux.sh | bash
+```
+
+O instalador baixa tudo, configura o Telegram (opcional) e inicia. Depois, para ligar de novo, use o atalho **INICIAR QUANT AI** (Windows) ou `~/quant-ai/iniciar.sh`. Deixe a janela aberta: enquanto ela estiver aberta, os sinais chegam no Telegram na hora em que o candle fecha. O dashboard abre em http://127.0.0.1:8000.
+
+Comandos úteis: `quant-ai telegram` (configura o bot) e `quant-ai start` (tudo em um).
+
+## Instalação manual
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
