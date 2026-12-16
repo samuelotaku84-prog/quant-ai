@@ -233,6 +233,14 @@ def cmd_start(a):
           ", ".join(f"{n}@{tf} [{v['tier']}]" for (n, tf), v in strat.items()) or "nenhuma (AGUARDAR)")
     if not is_configured():
         print("» Telegram NÃO configurado: rode 'quant-ai telegram' para receber os sinais no celular.")
+    import socket
+    port = a.port
+    for cand in range(a.port, a.port + 20):  # porta ocupada → usa a próxima livre
+        with socket.socket() as sk:
+            if sk.connect_ex(("127.0.0.1", cand)) != 0:
+                port = cand
+                break
+    a.port = port
     url = f"http://127.0.0.1:{a.port}"
     print(f"» Dashboard: {url}   |   Para parar: Ctrl+C")
 

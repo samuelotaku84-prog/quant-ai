@@ -167,7 +167,10 @@ class EmaExtensionMomentum(Strategy):
                "SHORT: não aplicável (o lado inferior não foi confirmado fora da amostra)",
                "STOP: 3×ATR (proteção); ALVO: 4×risco (raramente atingido)", "SAÍDA PRINCIPAL: tempo, 24 barras"],
         default_params={"thr": 2.0, "stop_atr": 3.0, "rr": 4.0, "max_bars": 24},
-        param_grid={})
+        param_grid={},
+        retired="Reprovada em 30 ativos de holdout independentes (Lab run 20261216181013-ab210b): "
+                "−0,110R/trade em 2 193 trades, IC 95% [−0,156; −0,062]. Resultados positivos nos ativos "
+                "usados na descoberta são contaminados (mesmos dados que geraram a hipótese).")
 
     def generate(self, df):
         p = self.params
@@ -177,6 +180,10 @@ class EmaExtensionMomentum(Strategy):
         short = pd.Series(False, index=df.index)
         ls, ss = atr_stop(df, p["stop_atr"])
         return self._frame(df, long_, short, ls, ss, p["rr"], "extensão acima da EMA100 (momentum)", "")
+
+
+def active_strategies() -> list[str]:
+    return [n for n, c in REGISTRY.items() if not c.spec.retired]
 
 
 REGISTRY: dict[str, type[Strategy]] = {cls.spec.name: cls for cls in

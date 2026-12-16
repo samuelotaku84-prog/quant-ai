@@ -78,7 +78,7 @@ const PAGES = {
     const [st, runs] = await Promise.all([api("/api/strategies"), api("/api/lab/runs")]);
     v.innerHTML = `<div class="notice">Uma estratégia só é aprovada se passar em TODOS os critérios (trades e expectativa fora da amostra, profit factor, dobras walk-forward positivas, Monte Carlo, Deflated Sharpe e p-valor corrigido por Benjamini–Hochberg). Reprovadas ficam registradas.</div>
     ${st.map(s => card(`${s.name} · ${s.family} · v${s.version}`, `
-      <p>${esc(s.hypothesis)}</p>
+      <p>${esc(s.hypothesis)}</p>${s.retired ? `<div class="notice">APOSENTADA: ${esc(s.retired)}</div>` : ""}
       <details><summary>Regras matemáticas e grade (${s.n_grid} combinações)</summary><ul>${s.rules.map(r => `<li>${esc(r)}</li>`).join("")}</ul>
       <pre class="muted">${esc(JSON.stringify(s.param_grid))}</pre></details>
       ${table([{ t: "TF", f: r => r[0] }, { t: "Status", f: r => r[1].approved ? tag("APROVADA", "ok") : tag("REPROVADA", "no") },

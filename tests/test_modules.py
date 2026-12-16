@@ -179,3 +179,39 @@ def test_sqlite_signals_tiers_and_dedup(tmp_path, monkeypatch):
             s.add(PaperPosition(signal_id=sid, symbol="ETHUSDT", timeframe="4h", direction=1, qty=1, entry=100,
                                 stop=95, target=110, opened_at=now, status="closed", net_r=-1.0))
     assert ("donchian_breakout", "4h") not in E.load_strategies()  # kill switch
+
+
+def test_retired_strategies_excluded():
+    from quant_ai.strategies.library import REGISTRY, active_strategies
+    assert REGISTRY["ema_extension_momentum"].spec.retired
+    assert "ema_extension_momentum" not in active_strategies()
+    assert "donchian_breakout" in active_strategies()
+
+
+async def test_top_up_recent_appends_only_closed_bars(tmp_path, monkeypatch):
+    """Atualização ao vivo: pede só as barras faltantes e descarta a barra ainda em formação."""
+    from quant_ai.data import backfill as BF
+    from quant_ai.data.store import DataStore
+    now = pd.Timestamp.now(tz="UTC").floor("1h")
+    st = DataStore(tmp_path)
+    hist = make_ohlcv(n=50, start=str(now - pd.Timedelta(hours=53)))
+    hist["close_time"] = hist.index + pd.Timedelta(hours=1) - pd.Timedelta(milliseconds=1)
+    st.write("klines", "TESTUSDT", "1h", hist)
+    calls = []
+
+    class FakeClient:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def ping(self): return True
+        async def klines(self, sym, tf, limit, start_ms=None):
+            calls.append(limit)
+            idx = pd.date_range(now - pd.Timedelta(hours=3), now, freq="1h", tz="UTC")  # inclui a barra em formação
+            df = make_ohlcv(n=len(idx), start=str(idx[0]))
+            df["close_time"] = df.index + pd.Timedelta(hours=1) - pd.Timedelta(milliseconds=1)
+            return df
+    monkeypatch.setattr(BF, "BinanceRestClient", FakeClient)
+    await BF.top_up_recent(["TESTUSDT"], ["1h"], st)
+    out = st.read("klines", "TESTUSDT", "1h")
+    assert calls[0] < 10                               # pediu só o necessário (peso mínimo)
+    assert out.index.max() == now - pd.Timedelta(hours=1)  # barra em formação descartada
+    assert out.index.is_unique

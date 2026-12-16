@@ -100,7 +100,7 @@ def load_strategies() -> dict:
         seen = set()
         for rec, st in rows:
             key = (st.name, rec.timeframe)
-            if key in seen or st.name not in REGISTRY:
+            if key in seen or st.name not in REGISTRY or REGISTRY[st.name].spec.retired:
                 continue
             seen.add(key)
             o = rec.out_of_sample or {}

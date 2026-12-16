@@ -46,3 +46,14 @@
 4. Features de order flow com aggTrades (CVD) e de open interest em histórico mais longo.
 5. Self-learning: job periódico que reexecuta o Lab, compara o paper trading com o backtest (teste de deterioração) e registra versões.
 6. Agendamento (cron/systemd) de universe → backfill → scan → signals → paper → relatório diário.
+
+## 2026-12-16 — Sessão 1 (cont.): sinais em tempo real no PC do usuário
+
+* **GitHub Actions + Pages:** pipeline diário/semanal rodando; dashboard em https://samuelotaku84-prog.github.io/quant-ai/ (dados com ~1 dia de atraso, pois o GitHub fica nos EUA).
+* **Modo de sinais "EM TESTE"** (`configuration/signal_policy.json`): libera sinais de estratégias que não passaram em todos os critérios, mas têm evidência mínima fora da amostra (≥ 100 trades, expectativa ≥ 0,10R, IC 95% acima de zero, p(BH) ≤ 0,10). Cada sinal sai marcado como **não validado**. Hoje só `donchian_breakout@4h` se qualifica. No replay dos últimos 30 dias, deu ~3,5 sinais/dia com score ≥ 35.
+* **Kill switch:** se o resultado ao vivo (paper) de uma estratégia somar ≥ 15 trades com média ≤ −0,15R, ela é desligada automaticamente.
+* **Telegram sem repetição:** só sinais novos são enviados; cada sinal traz sugestão de tamanho de posição.
+* **Estratégias aposentadas:** `ema_extension_momentum` foi aposentada (reprovada em ativos de holdout). Reavaliá-la nos ativos da descoberta dava +0,16R, um resultado contaminado: exatamente o tipo de falso positivo que a aposentadoria evita.
+* **Uso no PC:** SQLite como padrão (sem instalar banco); `quant-ai start` faz tudo; `quant-ai telegram` configura o bot e descobre o chat_id; instaladores de uma linha para Windows e Linux.
+* **Bug encontrado e corrigido:** chaves BigInteger não autoincrementam no SQLite.
+* **Verificado:** instalação do zero a partir do GitHub, preparação de dados e Strategy Lab em SQLite (resultados idênticos aos do PostgreSQL). A conexão ao vivo com a Binance não pôde ser exercitada aqui (bloqueio geográfico); a atualização de candles ao vivo foi testada com uma API simulada.

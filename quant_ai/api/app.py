@@ -144,7 +144,8 @@ def strategies():
         out.append({"name": name, "family": sp.family, "hypothesis": sp.hypothesis, "rules": sp.rules,
                     "version": sp.version, "default_params": sp.default_params,
                     "param_grid": sp.param_grid, "n_grid": len(cls.grid()), "results": res,
-                    "status": ("approved" if any(v["approved"] for v in res.values()) else
+                    "retired": sp.retired,
+                    "status": ("retired" if sp.retired else "approved" if any(v["approved"] for v in res.values()) else
                                "rejected" if res else "hypothesis")})
     return out
 

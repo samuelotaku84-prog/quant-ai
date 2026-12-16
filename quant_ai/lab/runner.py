@@ -45,7 +45,8 @@ def run_lab(symbols: list[str], timeframes: list[str], strategies: list[str] | N
             min_bars: int = 2000) -> dict:
     store = store or DataStore()
     criteria = criteria or ApprovalCriteria.load()
-    names = strategies or list(REGISTRY)
+    from quant_ai.strategies.library import active_strategies
+    names = strategies or active_strategies()  # aposentadas só entram se pedidas explicitamente
     costs, risk = CostModel(), RiskModel()
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:6]
     combos, pooled = [], {}

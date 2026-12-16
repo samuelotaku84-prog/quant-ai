@@ -23,6 +23,9 @@ class StrategySpec:
     default_params: dict
     param_grid: dict = field(default_factory=dict)
     version: str = "1.0"
+    # Motivo da aposentadoria. Estratégia aposentada não entra no Lab padrão nem gera sinais:
+    # reavaliá-la nos mesmos dados que a originaram seria teste contaminado.
+    retired: str | None = None
 
 
 class Strategy(ABC):
