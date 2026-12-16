@@ -1,0 +1,5 @@
+{
+  "_doc": "Contratos USDT-M cujo subjacente NÃO é criptomoeda (ações, ETFs, commodities, índices). Usado só no modo arquivo, que não informa o underlyingType. No modo ao vivo o filtro oficial underlyingType da Binance é usado. Lista de melhor esforço, revisada manualmente em 2026-12-16; símbolos ambíguos ficam em 'uncertain' e também são excluídos por precaução.",
+  "symbols": ["SOXLUSDT","SOXSUSDT","XAUUSDT","XAGUSDT","XPTUSDT","XPDUSDT","CLUSDT","BZUSDT","NATGASUSDT","SNDKUSDT","NVDAUSDT","MUUSDT","MUUUSDT","SKHYNIXUSDT","SKHYUSDT","SAMSUNGUSDT","KORUUSDT","EWYUSDT","QQQUSDT","TQQQUSDT","SQQQUSDT","SPYUSDT","UVXYUSDT","GOOGLUSDT","MSTRUSDT","TSLAUSDT","INTCUSDT","AMDUSDT","ORCLUSDT","METAUSDT","MRVLUSDT","AVGOUSDT","AAPLUSDT","TSMUSDT","COINUSDT","PLTRUSDT","HOODUSDT","AMZNUSDT","MSFTUSDT","DELLUSDT","CRCLUSDT","CRWVUSDT","NBISUSDT","IRENUSDT","BMNRUSDT","COHRUSDT","AAOIUSDT","LITEUSDT","CBRSUSDT","SPCXUSDT","ZHIPUUSDT","MINIMAXUSDT","ZHONGJIUSDT","UNITREEUSDT","BEUSDT","OUSDT","SNXXUSDT","DRAMUSDT","MVLLUSDT"],
+  "uncertain": ["POWERUSDT","AIAUSDT","BRUSDT"]
+}
