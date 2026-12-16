@@ -228,6 +228,19 @@ def cmd_start(a):
         print("» Primeira avaliação das estratégias (Strategy Lab, ~5–15 min). Só acontece na 1ª vez...")
         from quant_ai.lab.runner import run_lab
         run_lab(syms, ["4h"])
+    from quant_ai.data.rest import BinanceRestClient, BinanceRestError
+
+    async def _ping():
+        async with BinanceRestClient() as c:
+            await c.ping()
+    try:
+        asyncio.run(_ping())
+        print("» Conexão ao vivo com a Binance: OK")
+    except BinanceRestError as e:
+        print(f"\n✖ A Binance recusou a conexão ao vivo a partir desta rede ({str(e)[:80]}...).\n"
+              "  O modo em tempo real precisa de uma rede onde a Binance é permitida. "
+              "Verifique VPN/proxy e tente de novo.")
+        raise SystemExit(1)
     strat = load_strategies()
     print("» Estratégias habilitadas para sinais:",
           ", ".join(f"{n}@{tf} [{v['tier']}]" for (n, tf), v in strat.items()) or "nenhuma (AGUARDAR)")
