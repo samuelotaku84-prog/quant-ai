@@ -16,9 +16,7 @@ on:
         default: false
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write   # publica o dashboard na branch gh-pages
 
 concurrency:
   group: quant-ai
@@ -108,16 +106,12 @@ jobs:
       - name: Exportar dashboard
         run: python -m quant_ai.export_static --out site
 
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
-  deploy:
-    needs: run
-    runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publicar dashboard (branch gh-pages → GitHub Pages)
+        run: |
+          cd site
+          git init -q -b gh-pages
+          git config user.name "quant-ai-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "dashboard $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages
