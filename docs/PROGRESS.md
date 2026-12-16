@@ -28,7 +28,7 @@
 | Market Intelligence (regimes, correlação, amplitude, funding, anomalias, RSS) | ✅ | Dados reais; RSS não exercitado aqui |
 | Copy Trading Intelligence (posicionamento oficial dos top traders + importação pública) | ✅ | Dados reais de top traders |
 | API FastAPI + dashboard (10 páginas) | ✅ | Todas as rotas 200; 0 erros de JS |
-| Testes automatizados | ✅ | 44 testes passando |
+| Testes automatizados | ✅ | 45 testes passando |
 
 ### Resultados de pesquisa (dados reais, 2 anos de 1h, 30 ativos mais líquidos)
 * **Strategy Lab, run `20261216175454-3f0de2`:** 336 testes, 12 candidatas (estratégia × TF), **0 aprovadas**.
