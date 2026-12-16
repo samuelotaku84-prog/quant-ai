@@ -1,0 +1,123 @@
+name: QUANT AI pipeline
+
+# Diário: universo → dados → scan → sinais → paper trading → relatório → dashboard.
+# Semanal (domingo): também Strategy Lab e Alpha Discovery (reavaliação completa das estratégias).
+# Nenhuma ordem real é enviada. Os servidores do GitHub ficam nos EUA, onde a API de futuros da Binance
+# é bloqueada: o pipeline usa o arquivo oficial data.binance.vision (atraso de ~1 dia).
+on:
+  schedule:
+    - cron: "23 6 * * *"   # todo dia 06:23 UTC (arquivos do dia anterior já publicados)
+    - cron: "41 7 * * 0"   # domingo 07:41 UTC: pesquisa completa
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Rodar Strategy Lab e Alpha Discovery também"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: quant-ai
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: quant
+          POSTGRES_PASSWORD: quant_dev
+          POSTGRES_DB: quant_ai
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U quant" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      QUANT_DATABASE_URL: postgresql+psycopg2://quant:quant_dev@localhost:5432/quant_ai
+      QUANT_TELEGRAM_BOT_TOKEN: ${{ secrets.QUANT_TELEGRAM_BOT_TOKEN }}
+      QUANT_TELEGRAM_CHAT_ID: ${{ secrets.QUANT_TELEGRAM_CHAT_ID }}
+      PGPASSWORD: quant_dev
+      FULL: ${{ github.event.schedule == '41 7 * * 0' || inputs.full == true }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Instalar
+        run: pip install -e ".[dev]"
+
+      - name: Testes
+        run: pytest -q
+
+      - name: Restaurar data lake e banco da execução anterior
+        uses: actions/cache/restore@v4
+        with:
+          path: var
+          key: quant-var-${{ github.run_id }}
+          restore-keys: quant-var-
+
+      - name: Banco de dados
+        run: |
+          if [ -f var/db.dump ]; then
+            pg_restore -h localhost -U quant -d quant_ai --no-owner var/db.dump || true
+          fi
+          quant-ai initdb
+
+      - name: Universo e dados (arquivo oficial da Binance)
+        run: |
+          quant-ai universe
+          quant-ai backfill --top 30 --timeframes 1h --days 730 --no-metrics
+          quant-ai backfill --top 30 --timeframes 5m --days 180 --no-funding
+
+      - name: Strategy Lab (semanal)
+        if: env.FULL == 'true'
+        run: quant-ai lab --top 30 --timeframes 1h 4h
+
+      - name: Alpha Discovery (semanal)
+        if: env.FULL == 'true'
+        run: quant-ai alpha --top 30 --timeframe 1h
+
+      - name: Scanner, sinais, paper trading e relatório
+        run: |
+          quant-ai scan --top 30 --timeframes 15m 1h 4h 1d
+          quant-ai signals --top 30 --timeframes 1h 4h --notify
+          quant-ai paper-step
+          quant-ai report --send
+
+      - name: Salvar banco
+        if: always()
+        run: pg_dump -h localhost -U quant -Fc quant_ai -f var/db.dump || true
+
+      - name: Guardar data lake e banco para a próxima execução
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: var
+          key: quant-var-${{ github.run_id }}
+
+      - name: Exportar dashboard
+        run: python -m quant_ai.export_static --out site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: run
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

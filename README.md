@@ -37,6 +37,22 @@ quant-ai serve                                       # dashboard em http://127.0
 pytest                                               # testes
 ```
 
+## Rodando automaticamente no GitHub (sem computador ligado)
+
+O workflow `.github/workflows/quant-ai.yml` roda no GitHub Actions:
+
+* **Todo dia (06:23 UTC):** universo → dados → scanner → sinais → paper trading → relatório no Telegram → dashboard.
+* **Domingo (07:41 UTC):** também Strategy Lab e Alpha Discovery.
+* O dashboard é publicado no GitHub Pages: `https://<usuário>.github.io/quant-ai/`.
+* O data lake e o banco ficam guardados no cache do Actions entre as execuções.
+* Para rodar na hora: aba **Actions → QUANT AI pipeline → Run workflow**.
+
+Configuração única:
+1. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+2. (Opcional) Telegram: **Settings → Secrets and variables → Actions → New repository secret**, com `QUANT_TELEGRAM_BOT_TOKEN` e `QUANT_TELEGRAM_CHAT_ID`.
+
+Limitação: os servidores do GitHub ficam nos EUA, onde a API de futuros da Binance é bloqueada. O pipeline usa o arquivo oficial `data.binance.vision`, com cerca de 1 dia de atraso. Isso serve para pesquisa, backtests e relatório diário, mas não para sinais intradiários. Para tempo real, rode em um servidor numa região permitida.
+
 ## Documentação
 
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): análise técnica, arquitetura, recursos, plano e riscos
